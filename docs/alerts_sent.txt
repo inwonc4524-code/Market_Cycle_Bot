@@ -37,3 +37,5 @@
 2026-12-01 morning
 2026-12-01 evening
 2026-12-02 morning
+2026-12-02 evening
+2026-12-02 final

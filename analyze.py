@@ -102,8 +102,15 @@ def fetch_prices(tickers):
     return out
 
 
+# 지수는 그 나라 종목들과 같은 묶음으로 봐요 (2026-12-09: 야후가 코스피·닛케이 지수의 12/8 값을 빼고 줘서
+# 한국·일본이 하루 전 날짜에 멈춰 있었어요. 예전엔 지수(^)는 다시 받기에서 빠져 있었음)
+INDEX_GRP = {"^KS11": "KS", "^GSPC": "US", "^N225": "T", "^TWII": "TW", "^HSI": "HK", "^STI": "SI"}
+
+
 def _grp(t):
-    """같은 시장끼리 묶기 (끝 글자 .KS/.T 등, 지수 ^, 없으면 미국)"""
+    """같은 시장끼리 묶기 (끝 글자 .KS/.T 등, 지수는 그 나라 묶음, 모르는 지수 ^, 없으면 미국)"""
+    if t in INDEX_GRP:
+        return INDEX_GRP[t]
     if t.startswith("^"):
         return "^"
     return t.rsplit(".", 1)[1] if "." in t else "US"

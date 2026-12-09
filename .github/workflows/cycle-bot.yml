@@ -49,6 +49,15 @@ jobs:
           esac
           D=$(TZ=Asia/Seoul date +%F)
           SKIP=""
+          # GitHub 이 예약을 몇 시간씩 늦게 보내는 날이 있어요 (2026-12-09: 12/8 저녁 6시 예약이 다음 날 아침 6시에 옴).
+          # '기다릴 시각'이 지금보다 2시간 넘게 뒤면 어제 예약이 늦게 온 것이니, 기다리지 말고 화면만 새로 만들어요.
+          if [ -n "$NB" ]; then
+            T=$(TZ=Asia/Seoul date -d "$D $NB" +%s); N=$(date +%s)
+            if [ $((T-N)) -gt 7200 ]; then
+              echo "어제 예약('$S')이 늦게 도착했어요 → 기다리지 않고 화면만 새로 만들어요 (알림 없음)"
+              NB=""; KEY=""; SKIP=1
+            fi
+          fi
           if [ -n "$QUIET" ]; then SKIP=1; echo "장 마감한 나라 화면만 새로 만들어요 (알림 없음)"; fi
           if [ -n "$KEY" ] && grep -qx "$D $KEY" docs/alerts_sent.txt 2>/dev/null; then
             SKIP=1; echo "오늘 '$KEY' 알림은 먼저 시작한 실행이 이미 보냈어요 → 이번엔 화면만 새로 만들어요"
@@ -69,7 +78,8 @@ jobs:
         run: |
           T=$(TZ=Asia/Seoul date -d "$(TZ=Asia/Seoul date +%F) ${{ steps.plan.outputs.not_before }}" +%s)
           N=$(date +%s)
-          if [ "$N" -lt "$T" ]; then echo "$((T-N))초 기다려요"; sleep $((T-N)); else echo "기다릴 필요 없어요"; fi
+          W=$((T-N)); if [ "$W" -gt 3600 ]; then echo "기다릴 시간이 너무 길어요(${W}초) → 1시간까지만"; W=3600; fi
+          if [ "$W" -gt 0 ]; then echo "${W}초 기다려요"; sleep "$W"; else echo "기다릴 필요 없어요"; fi
 
       - name: 업종 계산 + 휴대폰 알림
         env:

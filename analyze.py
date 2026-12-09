@@ -138,11 +138,14 @@ def fill_index_gaps(out):
         if not need:
             continue
         try:
-            h = yf.Ticker(idx).history(period="1mo", interval="60m")["Close"].dropna()
-            if not len(h):
-                continue
-            last = h.groupby(h.index.date).last()
-            add = {d: float(last[d.date()]) for d in need if d.date() in last.index and last[d.date()] > 0}
+            add = {}
+            if idx == "^KS11":   # 코스피는 네이버 금융 일별 종가(정확한 정규장 마감)로 먼저 채워요
+                add = naver_kospi(need)
+            rest = [d for d in need if d not in add]
+            if rest:             # 나머지는 야후 1시간 단위의 그날 마지막 값 (마감 경매 전 값이라 0.1% 안팎 다를 수 있음)
+                h = yf.Ticker(idx).history(period="1mo", interval="60m")["Close"].dropna()
+                last = h.groupby(h.index.date).last() if len(h) else {}
+                add.update({d: float(last[d.date()]) for d in rest if len(h) and d.date() in last.index and last[d.date()] > 0})
             if add:
                 out[idx] = pd.concat([si, pd.Series(add)]).sort_index()
                 out[idx] = out[idx][~out[idx].index.duplicated(keep="first")]
@@ -150,7 +153,27 @@ def fill_index_gaps(out):
         except Exception as e:
             print(f"  ! 지수 빈 날 채우기 실패 {idx}: {e}")
     if filled:
-        print(f"지수에 빠진 날을 1시간 단위 값으로 채움: {', '.join(filled)}")
+        print(f"지수에 빠진 날을 채움(코스피는 네이버 종가, 나머지는 야후 1시간 단위 값): {', '.join(filled)}")
+
+
+def naver_kospi(days):
+    """네이버 금융에서 코스피 일별 종가를 받아 {날짜: 종가} 로 돌려줘요 (못 받으면 빈 사전)."""
+    import re, urllib.request
+    if not days:
+        return {}
+    st, en = min(days).strftime("%Y%m%d"), max(days).strftime("%Y%m%d")
+    url = ("https://api.finance.naver.com/siseJson.naver?symbol=KOSPI&requestType=1"
+           f"&startTime={st}&endTime={en}&timeframe=day")
+    try:
+        txt = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}),
+                                     timeout=20).read().decode("utf-8", "ignore")
+    except Exception as e:
+        print(f"  ! 네이버 코스피 못 받음: {e}")
+        return {}
+    got = {}
+    for d, c in re.findall(r'\["(\d{8})",\s*[\d.]+,\s*[\d.]+,\s*[\d.]+,\s*([\d.]+)', txt):
+        got[pd.Timestamp(d)] = float(c)
+    return {d: got[d] for d in days if d in got and got[d] > 0}
 
 
 def top_up_stale(out):

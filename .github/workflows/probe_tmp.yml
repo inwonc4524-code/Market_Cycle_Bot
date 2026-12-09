@@ -1,0 +1,36 @@
+name: probe_tmp
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install -q yfinance pandas requests
+      - shell: python
+        run: |
+          import yfinance as yf, requests, json
+          for t in ["^KS11","^N225","^TWII","^HSI","000001.SS","^STI","^GSPC","005930.KS","7203.T"]:
+              try:
+                  h=yf.Ticker(t).history(period="10d",auto_adjust=True)
+                  print("HIST",t,[(str(i.date()),round(c,2)) for i,c in h["Close"].tail(4).items()])
+              except Exception as e: print("HIST",t,"ERR",e)
+              try:
+                  d=yf.download(t,period="1mo",auto_adjust=True,progress=False)
+                  c=d["Close"]; c=c.iloc[:,0] if hasattr(c,"columns") else c
+                  print("DL  ",t,[(str(i.date()),round(float(v),2)) for i,v in c.dropna().tail(4).items()])
+              except Exception as e: print("DL",t,"ERR",e)
+              try:
+                  h=yf.Ticker(t).history(period="5d",interval="60m")
+                  print("60m ",t,[(str(i),round(c,2)) for i,c in h["Close"].tail(2).items()])
+              except Exception as e: print("60m",t,"ERR",e)
+          H={"User-Agent":"Mozilla/5.0"}
+          try:
+              r=requests.get("https://api.finance.naver.com/siseJson.naver?symbol=KOSPI&requestType=1&startTime=20261201&endTime=20261209&timeframe=day",headers=H,timeout=20)
+              print("NAVER KOSPI",r.status_code,r.text[:600])
+          except Exception as e: print("NAVER ERR",e)
+          for s in ["^nkx","^kospi","^twse","^hsi","^shc","^sti"]:
+              try:
+                  r=requests.get(f"https://stooq.com/q/d/l/?s={s}&i=d",headers=H,timeout=20)
+                  print("STOOQ",s,r.status_code,r.text.strip().splitlines()[-3:] if r.ok else r.text[:100])
+              except Exception as e: print("STOOQ ERR",s,e)

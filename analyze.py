@@ -99,6 +99,7 @@ def fetch_prices(tickers):
         except Exception:
             pass
     top_up_stale(out)
+    fill_index_gaps(out)
     return out
 
 
@@ -114,6 +115,42 @@ def _grp(t):
     if t.startswith("^"):
         return "^"
     return t.rsplit(".", 1)[1] if "." in t else "US"
+
+
+def fill_index_gaps(out):
+    """야후 '하루 단위' 지수 값에 가운데 날이 통째로 빠질 때가 있어요
+    (2026-12-09: 코스피·닛케이·가권·항셍·상하이·STI 가 모두 12/8 만 없고 12/7·12/9 는 있음 → 한국·일본이 12/7 에 멈춤).
+    그 나라 종목 절반 넘게 값이 있는 최근 날인데 지수에만 없으면, 같은 야후의 '1시간 단위' 값에서
+    그날 마지막 값을 가져와 채워요. 다음 실행 때 야후가 하루 단위 값을 고치면 그 값으로 바뀌어요."""
+    import yfinance as yf
+    grp_of = dict(INDEX_GRP, **{"000001.SS": "SS"})
+    filled = []
+    for idx, g in grp_of.items():
+        if idx not in out or not len(out[idx]):
+            continue
+        si = out[idx]
+        stocks = [s for t, s in out.items() if t != idx and _grp(t) == g and len(s)]
+        if not stocks:
+            continue
+        recent = sorted({d for s in stocks for d in s.index[-10:]})
+        need = [d for d in recent if d > si.index[-min(15, len(si))] and d not in si.index
+                and sum(d in s.index for s in stocks) * 2 > len(stocks)]
+        if not need:
+            continue
+        try:
+            h = yf.Ticker(idx).history(period="1mo", interval="60m")["Close"].dropna()
+            if not len(h):
+                continue
+            last = h.groupby(h.index.date).last()
+            add = {d: float(last[d.date()]) for d in need if d.date() in last.index and last[d.date()] > 0}
+            if add:
+                out[idx] = pd.concat([si, pd.Series(add)]).sort_index()
+                out[idx] = out[idx][~out[idx].index.duplicated(keep="first")]
+                filled.append(f"{idx}({', '.join(d.strftime('%m/%d') for d in add)})")
+        except Exception as e:
+            print(f"  ! 지수 빈 날 채우기 실패 {idx}: {e}")
+    if filled:
+        print(f"지수에 빠진 날을 1시간 단위 값으로 채움: {', '.join(filled)}")
 
 
 def top_up_stale(out):

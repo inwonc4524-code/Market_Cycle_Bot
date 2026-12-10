@@ -1,5 +1,7 @@
 name: 이어달리기 봇
 
+run-name: ${{ inputs.slot && format('{0} · 빠진 예약 대신 실행 ({1})', github.workflow, inputs.slot) || github.workflow }}
+
 on:
   schedule:
     # GitHub 예약은 30분~1시간씩 늦게 시작할 때가 많아서:
@@ -17,7 +19,13 @@ on:
     # 한국시간 월~금 오후 6시 7분·37분 — 아시아 여섯 나라 장 모두 마감 뒤 (저녁 알림)
     - cron: "7 9 * * 1-5"
     - cron: "37 9 * * 1-5"
-  workflow_dispatch: {}   # Actions 화면에서 "Run workflow" 버튼으로 바로 실행
+  workflow_dispatch:      # Actions 화면에서 "Run workflow" 버튼으로 바로 실행
+    inputs:
+      slot:
+        description: "(예약 지킴이가 씀) GitHub가 빼먹은 예약 시각 — 사람은 비워 두세요"
+        required: false
+        default: ""
+        type: string
   push:                   # 업종 목록이나 계산 코드를 고치면 바로 한 번 실행
     branches: [main]      # (알림은 커밋 메시지에 [알림]이 있을 때만 보냄)
     paths: ["analyze.py", "newscard.py", "final_alert.py", "sectors.csv", "requirements.txt", ".github/workflows/cycle-bot.yml"]
@@ -40,7 +48,7 @@ jobs:
       - name: 이번 실행이 할 일 정하기
         id: plan
         run: |
-          S="${{ github.event.schedule }}"
+          S="${{ github.event.schedule || inputs.slot }}"   # 지킴이가 대신 부르면 slot 에 빠진 예약 시각이 와요
           M="ASIA"; NB=""; KEY=""; QUIET=""
           case "$S" in
             "23 21 * * 1-5"|"53 21 * * 1-5") M="US"; NB="06:35"; KEY="morning";;
@@ -96,7 +104,7 @@ jobs:
           tail -n 60 docs/alerts_sent.txt > /tmp/a && mv /tmp/a docs/alerts_sent.txt
 
       - name: 하루 마무리 알림 (아시아 화면·이야기가 다 끝났으면 한 번만)
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.slot != '')
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

@@ -99,8 +99,39 @@ def fetch_prices(tickers):
         except Exception:
             pass
     top_up_stale(out)
+    remember_index_closes(out)
     fill_index_gaps(out)
     return out
+
+
+# 야후 '하루 단위' 지수 값을 받은 대로 날짜별로 남겨 둬요 (2026-12-12 추가).
+# 한국 새벽(미국 아침 실행)엔 야후가 아시아 지수의 그날 값을 빼고 줄 때가 많아요. 그때 1시간 단위 값으로 채우면
+# 마감 경매 전 값이라 틀릴 수 있어서(12/11 가권 -5.06%, 실제 -5.31%), 저녁에 받아 둔 진짜 하루 값을 먼저 써요.
+INDEX_LAST = os.path.join(DOCS, "index_last.json")
+
+
+def _index_cache():
+    try:
+        return json.load(open(INDEX_LAST, encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def remember_index_closes(out, keep_days=40):
+    idx = [t for t in list(INDEX_GRP) + ["000001.SS"] if t in out and len(out[t])]
+    if not idx:
+        return
+    cache = _index_cache()
+    for t in idx:
+        s = out[t].iloc[-keep_days:]
+        c = cache.get(t, {})
+        c.update({d.strftime("%Y-%m-%d"): round(float(v), 4) for d, v in s.items()})
+        cache[t] = dict(sorted(c.items())[-keep_days:])
+    try:
+        with open(INDEX_LAST, "w", encoding="utf-8") as f:
+            json.dump(cache, f, ensure_ascii=False, indent=0, sort_keys=True)
+    except Exception as e:
+        print(f"  ! 지수 값 기억 파일 저장 실패: {e}")
 
 
 # 지수는 그 나라 종목들과 같은 묶음으로 봐요 (2026-12-09: 야후가 코스피·닛케이 지수의 12/8 값을 빼고 줘서
@@ -138,9 +169,14 @@ def fill_index_gaps(out):
         if not need:
             continue
         try:
-            add = {}
-            if idx == "^KS11":   # 코스피는 네이버 금융 일별 종가(정확한 정규장 마감)로 먼저 채워요
-                add = naver_kospi(need)
+            # 앞선 실행이 받아 둔 진짜 하루 값이 있으면 그걸 먼저 써요 (1시간 단위 값보다 정확)
+            mem = _index_cache().get(idx, {})
+            add = {d: float(mem[d.strftime("%Y-%m-%d")]) for d in need if d.strftime("%Y-%m-%d") in mem}
+            if add:
+                print(f"  {idx}: 앞서 받아 둔 하루 값으로 채움 {', '.join(d.strftime('%m/%d') for d in add)}")
+            need_rest = [d for d in need if d not in add]
+            if idx == "^KS11" and need_rest:   # 코스피는 네이버 금융 일별 종가(정확한 정규장 마감)로 먼저 채워요
+                add.update(naver_kospi(need_rest))
             rest = [d for d in need if d not in add]
             if rest:             # 나머지는 야후 1시간 단위의 그날 마지막 값 (마감 경매 전 값이라 0.1% 안팎 다를 수 있음)
                 h = yf.Ticker(idx).history(period="1mo", interval="60m")["Close"].dropna()
@@ -153,7 +189,7 @@ def fill_index_gaps(out):
         except Exception as e:
             print(f"  ! 지수 빈 날 채우기 실패 {idx}: {e}")
     if filled:
-        print(f"지수에 빠진 날을 채움(코스피는 네이버 종가, 나머지는 야후 1시간 단위 값): {', '.join(filled)}")
+        print(f"지수에 빠진 날을 채움(앞서 받아 둔 하루 값 → 코스피는 네이버 종가 → 야후 1시간 단위 값 순서): {', '.join(filled)}")
 
 
 def naver_kospi(days):

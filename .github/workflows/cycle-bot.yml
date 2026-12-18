@@ -1,6 +1,7 @@
 name: 이어달리기 봇
 
-run-name: ${{ inputs.slot && format('{0} · 빠진 예약 대신 실행 ({1})', github.workflow, inputs.slot) || github.workflow }}
+# 예약 실행도 이름 끝에 예약 시각을 붙여요 → 지킴이가 '어느 예약이 돌았는지' 구별해요 (2026-12-19)
+run-name: ${{ inputs.slot && format('{0} · 빠진 예약 대신 실행 ({1})', github.workflow, inputs.slot) || github.event.schedule && format('{0} · 예약 ({1})', github.workflow, github.event.schedule) || github.workflow }}
 
 on:
   schedule:

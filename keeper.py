@@ -105,14 +105,27 @@ def due_slots(crons, now):
     return out
 
 
+SLOT_IN_TITLE = re.compile(r"\(([0-9*/,\- ]+)\)\s*$")   # 실행 이름 끝의 '(23 21 * * 1-5)'
+
+
 def satisfied(runs, due, expr, uses_slot):
     for r in runs:
         if parse(r["created_at"]) < due - MATCH:
             continue
-        if r["event"] != "workflow_dispatch":
-            return True               # 예약·push 실행이 그 뒤에 돌았음
-        if not uses_slot or expr in (r.get("display_title") or ""):
-            return True               # 지킴이(또는 사람)가 이미 대신 돌림
+        if not uses_slot:
+            return True               # 예약·push·직접 실행이 그 뒤에 돌았음
+        # slot 작업(이어달리기 봇)은 '그 예약 시각'으로 돈 실행만 인정해요.
+        # 2026-12-16: 12시간 늦게 온 아침 예약('23 21') 실행이 저녁 예약('7 9')
+        # 자리에 들어와서, 지킴이가 저녁 예약이 돈 줄 알고 저녁 알림이 빠졌어요.
+        title = r.get("display_title") or ""
+        m = SLOT_IN_TITLE.search(title)
+        if m:
+            if m.group(1).strip() == expr:
+                return True           # 그 예약이 (예약으로든 대신 실행으로든) 돌았음
+            continue                  # 다른 예약 시각의 실행 → 이 예약은 아직
+        if r["event"] == "schedule":
+            return True               # 예약 시각이 이름에 없는 옛날 예약 실행
+        # push·사람의 직접 실행(slot 없음)은 알림 예약을 대신하지 않아요
     return False
 
 
